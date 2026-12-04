@@ -16,6 +16,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     } else {
         $nis = trim($_POST['nis'] ?? '');
         $nama = trim($_POST['full_name'] ?? '');
+        $nicknameRaw = trim($_POST['nickname'] ?? '');
+        $nickname = $nicknameRaw !== '' ? mb_substr($nicknameRaw, 0, 50) : null;
         $username = trim($_POST['username'] ?? '');
         $password = trim($_POST['password'] ?? '');
         $rombel = trim($_POST['rombel'] ?? '');
@@ -38,10 +40,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             } else {
                 $hash = password_hash($password, PASSWORD_BCRYPT);
                 $stmtIns = $db->prepare("
-                    INSERT INTO users (nis, username, password_hash, full_name, role, rombel, rayon, xp, current_part)
-                    VALUES (?, ?, ?, ?, 'siswa', ?, ?, 0, 1)
+                    INSERT INTO users (nis, username, password_hash, full_name, nickname, role, rombel, rayon, xp, current_part)
+                    VALUES (?, ?, ?, ?, ?, 'siswa', ?, ?, 0, 1)
                 ");
-                $stmtIns->execute([$nis, $username, $hash, $nama, $rombel, $rayon]);
+                $stmtIns->execute([$nis, $username, $hash, $nama, $nickname, $rombel, $rayon]);
                 set_flash('success', "Siswa '{$nama}' berhasil ditambahkan ke Rombel '{$rombel}'.");
             }
         }
@@ -58,6 +60,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         $studentId = (int)$_POST['student_id'];
         $nis = trim($_POST['nis'] ?? '');
         $nama = trim($_POST['full_name'] ?? '');
+        $nicknameRaw = trim($_POST['nickname'] ?? '');
+        $nickname = $nicknameRaw !== '' ? mb_substr($nicknameRaw, 0, 50) : null;
         $username = trim($_POST['username'] ?? '');
         $password = trim($_POST['password'] ?? '');
         $rombel = trim($_POST['rombel'] ?? '');
@@ -78,18 +82,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                     $hash = password_hash($password, PASSWORD_BCRYPT);
                     $stmtUp = $db->prepare("
                         UPDATE users 
-                        SET nis = ?, full_name = ?, username = ?, password_hash = ?, rombel = ?, rayon = ?, current_part = ?
+                        SET nis = ?, full_name = ?, nickname = ?, username = ?, password_hash = ?, rombel = ?, rayon = ?, current_part = ?
                         WHERE id = ? AND role = 'siswa'
                     ");
-                    $stmtUp->execute([$nis, $nama, $username, $hash, $rombel, $rayon, $currentPart, $studentId]);
+                    $stmtUp->execute([$nis, $nama, $nickname, $username, $hash, $rombel, $rayon, $currentPart, $studentId]);
                 } else {
                     // Update tanpa ubah password
                     $stmtUp = $db->prepare("
                         UPDATE users 
-                        SET nis = ?, full_name = ?, username = ?, rombel = ?, rayon = ?, current_part = ?
+                        SET nis = ?, full_name = ?, nickname = ?, username = ?, rombel = ?, rayon = ?, current_part = ?
                         WHERE id = ? AND role = 'siswa'
                     ");
-                    $stmtUp->execute([$nis, $nama, $username, $rombel, $rayon, $currentPart, $studentId]);
+                    $stmtUp->execute([$nis, $nama, $nickname, $username, $rombel, $rayon, $currentPart, $studentId]);
                 }
                 set_flash('success', "Data siswa '{$nama}' berhasil diperbarui.");
             }
@@ -146,7 +150,8 @@ if (!empty($selectedRayon)) {
     $params[] = $selectedRayon;
 }
 if (!empty($searchKeyword)) {
-    $where[] = "(full_name LIKE ? OR nis LIKE ? OR username LIKE ?)";
+    $where[] = "(full_name LIKE ? OR nickname LIKE ? OR nis LIKE ? OR username LIKE ?)";
+    $params[] = "%{$searchKeyword}%";
     $params[] = "%{$searchKeyword}%";
     $params[] = "%{$searchKeyword}%";
     $params[] = "%{$searchKeyword}%";
@@ -206,7 +211,7 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
             <div class="sm:col-span-4">
                 <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Cari Siswa</label>
-                <input type="text" name="q" value="<?= sanitize($searchKeyword) ?>" placeholder="Nama, NIS, atau Username..."
+                <input type="text" name="q" value="<?= sanitize($searchKeyword) ?>" placeholder="Nama, Nickname, NIS, atau Username..."
                     class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
             </div>
             <div class="sm:col-span-2 flex gap-1.5">
@@ -237,6 +242,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <thead>
                         <tr class="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
                             <th class="py-3 px-4">Nama Siswa</th>
+                            <th class="py-3 px-4">Nickname</th>
                             <th class="py-3 px-4">NIS</th>
                             <th class="py-3 px-4">Username</th>
                             <th class="py-3 px-4">Rombel</th>
@@ -247,10 +253,30 @@ require_once __DIR__ . '/../includes/header.php';
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
-                        <?php foreach ($students as $st): ?>
+                        <?php foreach ($students as $st): 
+                            $stPayload = htmlspecialchars(json_encode([
+                                'id' => (int)$st['id'],
+                                'nis' => $st['nis'] ?? '',
+                                'full_name' => $st['full_name'] ?? '',
+                                'nickname' => $st['nickname'] ?? '',
+                                'username' => $st['username'] ?? '',
+                                'rombel' => $st['rombel'] ?? '',
+                                'rayon' => $st['rayon'] ?? '',
+                                'current_part' => (int)($st['current_part'] ?? 1),
+                            ]), ENT_QUOTES, 'UTF-8');
+                        ?>
                         <tr class="hover:bg-slate-50 transition">
                             <td class="py-3 px-4 font-bold text-slate-800">
                                 <?= sanitize($st['full_name']) ?>
+                            </td>
+                            <td class="py-3 px-4 text-xs">
+                                <?php if (!empty($st['nickname'])): ?>
+                                    <span class="inline-flex items-center gap-1 bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-lg font-bold">
+                                        <i class="fa-solid fa-tag text-[10px] text-amber-500"></i> <?= sanitize($st['nickname']) ?>
+                                    </span>
+                                <?php else: ?>
+                                    <span class="text-slate-400 italic">-</span>
+                                <?php endif; ?>
                             </td>
                             <td class="py-3 px-4 font-mono text-slate-500 text-xs">
                                 <?= sanitize($st['nis'] ?? '-') ?>
@@ -281,7 +307,7 @@ require_once __DIR__ . '/../includes/header.php';
                             <td class="py-3 px-4 text-center">
                                 <div class="flex items-center justify-center gap-1.5">
                                     <!-- Tombol Edit Siswa -->
-                                    <button type="button" onclick='openEditModal(<?= json_encode($st) ?>)' class="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 font-bold text-[11px] transition" title="Edit Data Siswa">
+                                    <button type="button" onclick="openEditModal(<?= $stPayload ?>)" class="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 font-bold text-[11px] transition" title="Edit Data Siswa">
                                         <i class="fa-solid fa-pen-to-square"></i>
                                     </button>
 
@@ -346,10 +372,17 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
             </div>
 
-            <div>
-                <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Nama Lengkap Siswa <span class="text-rose-500">*</span></label>
-                <input type="text" name="full_name" required placeholder="Nama lengkap siswa"
-                    class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Nama Lengkap Siswa <span class="text-rose-500">*</span></label>
+                    <input type="text" name="full_name" required placeholder="Nama lengkap siswa"
+                        class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Nickname / Panggilan</label>
+                    <input type="text" name="nickname" maxlength="50" placeholder="Opsional (tampil di leaderboard)"
+                        class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -416,10 +449,17 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
             </div>
 
-            <div>
-                <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Nama Lengkap <span class="text-rose-500">*</span></label>
-                <input type="text" id="edit_full_name" name="full_name" required
-                    class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Nama Lengkap <span class="text-rose-500">*</span></label>
+                    <input type="text" id="edit_full_name" name="full_name" required
+                        class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Nickname / Panggilan</label>
+                    <input type="text" id="edit_nickname" name="nickname" maxlength="50" placeholder="Kosongkan untuk menghapus"
+                        class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -487,6 +527,7 @@ require_once __DIR__ . '/../includes/header.php';
         document.getElementById('edit_student_id').value = st.id;
         document.getElementById('edit_nis').value = st.nis || '';
         document.getElementById('edit_full_name').value = st.full_name || '';
+        document.getElementById('edit_nickname').value = st.nickname || '';
         document.getElementById('edit_username').value = st.username || '';
         document.getElementById('edit_rombel').value = st.rombel || '';
         document.getElementById('edit_rayon').value = st.rayon || '';
